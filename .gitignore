@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+data/
+.test-data/
+.deps/
+.venv/
+.runtime/
+
+# Local build and release outputs
+release/
+dist/
+build/
+*.exe
+*.lnk
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.pytest_cache/
+.DS_Store
+Thumbs.db

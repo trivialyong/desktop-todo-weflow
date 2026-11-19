@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "weflow": {
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": [
+        "C:\\path\\to\\Wechat_mcp\\build\\mcp\\server.cjs"
+      ],
+      "env": {
+        "NODE_OPTIONS": "",
+        "NODE_PATH": "",
+        "PYTHONHOME": "",
+        "PYTHONPATH": "",
+        "WEFLOW_BACKEND_ROOT": "C:\\path\\to\\Wechat_mcp\\python",
+        "WEFLOW_MCP_ASSETS": "C:\\path\\to\\Wechat_mcp\\build\\mcp",
+        "WEFLOW_PYTHON": "C:\\path\\to\\Wechat_mcp\\.venv\\Scripts\\python.exe"
+      }
+    }
+  }
+}

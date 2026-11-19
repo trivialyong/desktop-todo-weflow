@@ -1,0 +1,14 @@
+{
+  "tasks": [
+    {
+      "source": "wechat",
+      "external_id": "example-chat:message-001:task-1",
+      "title": "确认项目方案",
+      "description": "示例任务，请替换为聊天中整理出的实际内容及日期。",
+      "priority": "important_urgent",
+      "date": "2026-11-19",
+      "start_time": "09:30",
+      "end_time": "10:30"
+    }
+  ]
+}
