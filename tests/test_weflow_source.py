@@ -1,5 +1,6 @@
 import base64
 from copy import deepcopy
+from datetime import date, datetime, time
 import json
 from pathlib import Path
 import sys
@@ -89,7 +90,10 @@ class WeFlowTests(unittest.TestCase):
         self.assertIn(("find_chats", {"cursor": "chat-page"}), session.calls)
         self.assertIn(("read_messages", {"cursor": "msg-page"}), session.calls)
         query = next(args for name, args in session.calls if name == "read_messages" and "range" in args)
-        self.assertEqual(query["range"], {"start": "2026-11-19T00:00:00+08:00", "end": "2026-11-20T00:00:00+08:00"})
+        self.assertEqual(query["range"], {
+            "start": datetime.combine(date(2026, 11, 19), time.min).astimezone().isoformat(),
+            "end": datetime.combine(date(2026, 11, 20), time.min).astimezone().isoformat(),
+        })
 
     def test_reads_saved_raw_group_id_and_mcp_group_id(self):
         for value in (CHAT, "fixture@chatroom"):

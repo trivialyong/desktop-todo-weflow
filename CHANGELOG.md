@@ -2,6 +2,10 @@
 
 All notable user-facing changes are recorded here.
 
+## v0.1.1 — 2026-11-19
+
+- Made the WeFlow range regression test independent of the runner's local time zone so public Windows builds validate consistently.
+
 ## v0.1.0 — 2026-11-19
 
 - First public release of the portable Windows desktop todo app.
