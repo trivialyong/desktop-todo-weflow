@@ -1,7 +1,9 @@
 """Windows identity, relaunch metadata and opt-in login startup."""
+from contextlib import contextmanager
 from pathlib import Path
 import ctypes
 from ctypes import wintypes
+import os
 import sys
 import uuid
 
@@ -40,8 +42,47 @@ class DesktopAnchor:
         self.hwnd = hwnd
 
 
+@contextmanager
+def _com_sta():
+    """Ensure COM STA is initialized for Windows Shell verbs (e.g. DelegateExecute)."""
+    ole = ctypes.WinDLL("ole32")
+    init = ole.CoInitializeEx
+    init.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    init.restype = ctypes.c_long
+    uninit = ole.CoUninitialize
+    uninit.argtypes = []
+    uninit.restype = None
+    hr = init(None, 0x2 | 0x4)  # COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+    try:
+        yield
+    finally:
+        if isinstance(hr, int) and hr >= 0:
+            uninit()
+
+
+def _shell_execute(shell, target, parameters=None, directory=None):
+    """Invoke ShellExecuteW and return its documented >32 success code."""
+    execute = shell.ShellExecuteW
+    execute.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                        wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
+    execute.restype = ctypes.c_void_p
+    ctypes.set_last_error(0)
+    return int(execute(None, "open", target, parameters, directory, 1) or 0)
+
+
 def open_local_path(path):
-    """Open a real local path through Windows Shell; report launch failure."""
+    """Open a real local path through Windows Shell; report launch failure.
+
+    Folders are handed to the shell with their own path instead of spawning a
+    second ``explorer.exe`` from this embedded Python process. Spawning that
+    copy inherits our working directory and environment, which on some Windows
+    setups ends in "explorer.exe - Application Error (0xc0000142)" and leaves
+    the folder unopened. The shell's own folder verb reuses the running desktop
+    process (via COM STA DelegateExecute) and also respects a replaced default
+    file manager. Only when that verb is unavailable do we retry with the
+    system Explorer executable, from the Windows directory, never from the
+    application directory.
+    """
     path = Path(path).resolve()
     if not path.exists():
         raise OSError("指定的文件或目录不存在")
@@ -51,19 +92,24 @@ def open_local_path(path):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             raise OSError("系统未能打开指定路径")
         return
-    # QDesktopServices can silently fail for an embedded Python host or a
-    # replaced default file manager. Launch Explorer explicitly for folders.
     shell = ctypes.WinDLL("shell32", use_last_error=True)
-    execute = shell.ShellExecuteW
-    execute.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
-                        wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
-    execute.restype = ctypes.c_void_p
-    if path.is_dir():
-        result = execute(None, "open", "explorer.exe", f'"{path}"', None, 1)
-    else:
-        result = execute(None, "open", str(path), None, str(path.parent), 1)
-    if int(result or 0) <= 32:
-        raise OSError("Windows 未能打开指定路径，请检查资源管理器和文件关联")
+    with _com_sta():
+        if path.is_dir():
+            result = _shell_execute(shell, str(path))
+            if result > 32:
+                return
+            windir = Path(os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows")
+            explorer = windir / "explorer.exe"
+            result = _shell_execute(shell, str(explorer), f'"{path}"', str(windir))
+            if result > 32:
+                return
+        else:
+            result = _shell_execute(shell, str(path), None, str(path.parent))
+            if result > 32:
+                return
+    error = ctypes.get_last_error() or result
+    detail = f"（错误 {error}）" if error else ""
+    raise OSError(f"Windows 未能打开指定路径{detail}，请检查资源管理器和文件关联")
 
 
 def startup_enabled():

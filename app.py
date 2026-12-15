@@ -98,7 +98,7 @@ def main():
     parser.add_argument("--headless", action="store_true", help="仅运行 Agent API")
     parser.add_argument("--tray", action="store_true", help="启动后隐藏到系统托盘")
     args = parser.parse_args()
-    server = lock = handler = running_thread = None
+    server = lock = handler = running_thread = activation_server = None
     try:
         config = load_config(args.data_dir, args.port)
         if not args.headless:
@@ -131,6 +131,7 @@ def main():
             return 0
         from desktop import create_application, Board
         application = create_application()
+        activation_server = None
         if server:
             running_thread = start_server(server)
         window = Board(store, config, api_error)
@@ -139,7 +140,7 @@ def main():
         # Normalize once after Windows has applied that first-show setting.
         from PySide6.QtCore import QTimer
         if args.tray:
-            QTimer.singleShot(100, window.minimize_to_tray)
+            QTimer.singleShot(100, lambda: window.minimize_to_tray() if not window.isVisible() else None)
         else:
             window.show()
             QTimer.singleShot(100, window.restore_window)
@@ -152,9 +153,12 @@ def main():
             notify_error("启动失败", str(exc))
         return 1
     finally:
+        if activation_server:
+            activation_server.close()
         if server:
             if running_thread:
                 server.shutdown()
+                running_thread.join(timeout=3)
             server.server_close()
         if lock:
             lock.close()

@@ -3,9 +3,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import call, patch
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
+import windows_app
 from api import make_server, start_server
 from app import load_config, acquire_lock
 from agent_client import upsert_tasks
@@ -83,6 +85,26 @@ class StoreTests(unittest.TestCase):
         self.store.restore(task["id"])
         self.assertEqual(len(self.store.list()), 1)
 
+    def test_bulk_soft_delete_and_restore_preserve_the_completion_state(self):
+        first = self.store.create({"title": "已完成一", "completed": True})
+        second = self.store.create({"title": "已完成二", "completed": True})
+        active = self.store.create({"title": "仍活跃的任务", "completed": False})
+        already_deleted = self.store.create({"title": "早已删除", "completed": True})
+        self.store.delete(already_deleted["id"])
+        deleted = self.store.delete_many([first["id"], second["id"], first["id"],
+                                          already_deleted["id"], "missing"])
+        self.assertEqual(deleted, [first["id"], second["id"]])
+        self.assertEqual([task["id"] for task in self.store.list()], [active["id"]])
+        self.assertEqual(self.store.delete_many([first["id"]]), [])
+        restored = self.store.restore_many([first["id"], second["id"], first["id"], active["id"], "missing"])
+        self.assertEqual(restored, [first["id"], second["id"]])
+        tasks = {task["id"]: task for task in self.store.list()}
+        self.assertTrue(tasks[first["id"]]["completed"])
+        self.assertTrue(tasks[second["id"]]["completed"])
+        self.assertEqual(tasks[active["id"]]["updated_at"], active["updated_at"])
+        self.assertIsNone(self.store.get(already_deleted["id"]))
+        self.assertEqual(self.store.restore_many([]), [])
+
     def test_stale_editor_cannot_overwrite_agent(self):
         task = self.store.create({"title": "原始"})
         self.store.update(task["id"], {"title": "Agent 更新"})
@@ -106,6 +128,74 @@ class StoreTests(unittest.TestCase):
         lock2 = acquire_lock(Path(self.temp.name))
         self.assertIsNotNone(lock2)
         lock2.close()
+
+
+class OpenPathTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.temp.name).resolve()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_folder_goes_through_the_shell_folder_verb_first(self):
+        with patch.object(windows_app.sys, "platform", "win32"), \
+                patch("windows_app.ctypes.WinDLL") as windll, \
+                patch.object(windows_app, "_com_sta") as com_sta, \
+                patch.object(windows_app, "_shell_execute", return_value=42) as execute:
+            windows_app.open_local_path(self.folder)
+        windll.assert_called_once_with("shell32", use_last_error=True)
+        com_sta.assert_called_once_with()
+        execute.assert_called_once_with(windll.return_value, str(self.folder))
+
+    def test_file_uses_parent_directory_as_working_directory(self):
+        target = self.folder / "note.txt"
+        target.write_text("ok", encoding="utf-8")
+        with patch.object(windows_app.sys, "platform", "win32"), \
+                patch("windows_app.ctypes.WinDLL") as windll, \
+                patch.object(windows_app, "_com_sta"), \
+                patch.object(windows_app, "_shell_execute", return_value=42) as execute:
+            windows_app.open_local_path(target)
+        execute.assert_called_once_with(windll.return_value, str(target), None, str(self.folder))
+
+    def test_fallback_explorer_starts_from_the_windows_directory(self):
+        with patch.object(windows_app.sys, "platform", "win32"), \
+                patch("windows_app.ctypes.WinDLL") as windll, \
+                patch.object(windows_app, "_com_sta"), \
+                patch.object(windows_app, "_shell_execute", side_effect=[5, 42]) as execute:
+            windows_app.open_local_path(self.folder)
+        self.assertEqual(execute.call_count, 2)
+        first, second = execute.call_args_list
+        self.assertEqual(first, call(windll.return_value, str(self.folder)))
+        self.assertTrue(second.args[1].lower().endswith("explorer.exe"))
+        self.assertEqual(second.args[2], f'"{self.folder}"')
+        self.assertTrue(second.args[3])
+
+    def test_failure_is_reported_with_shell_error_code(self):
+        with patch.object(windows_app.sys, "platform", "win32"), \
+                patch("windows_app.ctypes.WinDLL"), \
+                patch.object(windows_app, "_com_sta"), \
+                patch("windows_app.ctypes.get_last_error", return_value=0), \
+                patch.object(windows_app, "_shell_execute", return_value=5):
+            with self.assertRaises(OSError) as ctx:
+                windows_app.open_local_path(self.folder)
+        self.assertIn("错误 5", str(ctx.exception))
+
+    def test_com_sta_balances_initialization_and_ignores_changed_mode(self):
+        with patch("windows_app.ctypes.WinDLL") as windll:
+            windll.return_value.CoInitializeEx.return_value = 0
+            with windows_app._com_sta():
+                pass
+            windll.return_value.CoUninitialize.assert_called_once_with()
+        with patch("windows_app.ctypes.WinDLL") as windll:
+            windll.return_value.CoInitializeEx.return_value = -2147417850  # RPC_E_CHANGED_MODE
+            with windows_app._com_sta():
+                pass
+            windll.return_value.CoUninitialize.assert_not_called()
+
+    def test_missing_path_is_rejected(self):
+        with self.assertRaises(OSError):
+            windows_app.open_local_path(self.folder / "missing")
 
 
 class ApiTests(unittest.TestCase):

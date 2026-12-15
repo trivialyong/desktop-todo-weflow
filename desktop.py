@@ -12,12 +12,14 @@ BASE = Path(__file__).resolve().parent
 if (BASE / ".deps").is_dir():
     sys.path.insert(0, str(BASE / ".deps"))
 try:
-    from PySide6.QtCore import Qt, QTimer, QRect, QPoint, QUrl, Signal, QBuffer, QIODevice, QSize, QDate, QLocale
+    from PySide6.QtCore import (Qt, QTimer, QRect, QPoint, QUrl, Signal, QBuffer, QIODevice, QSize, QDate,
+                                QLocale, QEasingCurve, QVariantAnimation, QPropertyAnimation, QEvent)
     from PySide6.QtGui import QColor, QPainter, QPen, QFont, QAction, QActionGroup, QShortcut, QKeySequence, QDesktopServices, QIcon, QImage, QImageReader, QPixmap, QPalette, QTextCharFormat
     from PySide6.QtWidgets import (
         QApplication, QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel,
         QLineEdit, QPlainTextEdit, QPushButton, QToolButton, QCheckBox, QComboBox,
-        QScrollArea, QMenu, QMessageBox, QSlider, QSpinBox, QFileDialog, QFrame, QCalendarWidget, QSystemTrayIcon, QSizePolicy,
+        QScrollArea, QMenu, QMessageBox, QSlider, QSpinBox, QFileDialog, QFrame, QCalendarWidget, QSystemTrayIcon,
+        QSizePolicy, QGraphicsOpacityEffect,
     )
 except ImportError as exc:
     raise RuntimeError("缺少界面依赖，请先双击「安装界面依赖.bat」，完成后重新启动便签。") from exc
@@ -31,17 +33,34 @@ QWidget#board, QWidget#rows, QWidget#viewport { background: transparent; }
 QDialog { background: #101010; }
 QLabel { background: transparent; }
 QToolButton { background: transparent; border: none; border-radius: 4px; padding: 3px 6px; }
-QToolButton:hover { background: rgba(255,255,255,16); }
+QToolButton:hover { background: rgba(255,255,255,18); }
+QToolButton:pressed { background: rgba(255,255,255,36); }
 QToolButton#view { font-weight: 600; }
+QToolButton#rowDelete { color: rgba(237,237,237,120); font-size: 15px; padding: 0; border-radius: 11px; }
+QToolButton#rowDelete:hover { color: #ffaaaa; background: rgba(255,107,107,34); }
+QToolButton#rowDelete:pressed { background: rgba(255,107,107,64); }
+QToolButton#completedToggle { color: #969696; padding: 4px 6px; }
+QToolButton#completedToggle:hover { color: #d8d8d8; background: rgba(255,255,255,14); }
+QToolButton#completedToggle:pressed { background: rgba(255,255,255,28); }
+QToolButton#clearCompleted { color: rgba(237,237,237,140); padding: 4px 8px; }
+QToolButton#clearCompleted:hover { color: #ffb3b3; background: rgba(255,107,107,26); }
+QToolButton#clearCompleted:pressed { background: rgba(255,107,107,56); }
 QLineEdit, QPlainTextEdit, QComboBox { background: #1b1b1b; border: 1px solid #303030;
     border-radius: 4px; padding: 6px; selection-background-color: #414141; }
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border-color: #777777; }
 QLineEdit#quick { background: rgba(255,255,255,9); border: none; padding: 8px 9px; }
+QLineEdit#quick:focus { background: rgba(255,255,255,20); }
 QLineEdit#search { background: rgba(255,255,255,9); border: none; padding: 6px 9px; }
+QLineEdit#search:focus { background: rgba(255,255,255,20); }
 QPushButton { background: #252525; border: none; border-radius: 4px; padding: 7px 14px; }
-QPushButton:hover { background: #333333; }
+QPushButton:hover { background: #343434; }
+QPushButton:pressed { background: #171717; }
 QPushButton#save { background: #e5e5e5; color: #080808; }
+QPushButton#save:hover { background: #ffffff; }
+QPushButton#save:pressed { background: #bdbdbd; }
 QPushButton#delete { background: transparent; color: #f08080; padding-left: 0; }
+QPushButton#delete:hover { color: #ffbebe; background: rgba(255,107,107,24); }
+QPushButton#delete:pressed { background: rgba(255,107,107,50); }
 QScrollArea { border: none; background: transparent; }
 QScrollBar:vertical { background: transparent; width: 5px; margin: 0; }
 QScrollBar::handle:vertical { background: rgba(255,255,255,40); min-height: 25px; border-radius: 2px; }
@@ -58,7 +77,11 @@ QMenu::separator { height: 1px; background: #303030; margin: 4px 8px; }
 QComboBox QAbstractItemView { background: #191919; color: #ededed; selection-background-color: #383838; }
 QCheckBox { spacing: 7px; background: transparent; }
 QCheckBox::indicator { width: 12px; height: 12px; border: 1px solid #969696; border-radius: 3px; background: transparent; }
+QCheckBox::indicator:hover { border-color: #dcdcdc; background: rgba(255,255,255,22); }
+QCheckBox::indicator:pressed { background: rgba(255,255,255,42); }
 QCheckBox::indicator:checked { background: #969696; border-color: #969696; }
+QCheckBox::indicator:checked:hover { background: #b2b2b2; border-color: #b2b2b2; }
+QCheckBox::indicator:checked:pressed { background: #7f7f7f; border-color: #7f7f7f; }
 QToolTip { color: #ededed; background: #202020; border: 1px solid #454545; padding: 5px; }
 QSlider::groove:horizontal { background: #393939; height: 4px; border-radius: 2px; }
 QSlider::handle:horizontal { background: #eeeeee; width: 12px; margin: -4px 0; border-radius: 6px; }
@@ -82,6 +105,9 @@ QDateEdit { background: #1b1b1b; color: #ededed; border: 1px solid #303030;
     border-radius: 4px; padding: 6px; }
 QPushButton:disabled, QToolButton:disabled { color: #666666; background: #1a1a1a; }
 """
+CHECK_ICON = (BASE / "assets/check.svg").as_posix()
+if (BASE / "assets/check.svg").is_file():
+    STYLE += f'QCheckBox::indicator:checked {{ image: url("{CHECK_ICON}"); }}'
 
 
 def create_application():
@@ -221,8 +247,9 @@ class Header(QWidget):
 class TaskRow(QWidget):
     edit_requested = Signal(dict)
     toggle_requested = Signal(dict)
+    delete_requested = Signal(dict)
 
-    def __init__(self, task):
+    def __init__(self, task, flash=False):
         super().__init__()
         self.task = task
         self.setFixedHeight(36)
@@ -230,12 +257,20 @@ class TaskRow(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(task["title"]+" "+task_time(task))
+        self.setAccessibleDescription("回车编辑，空格切换完成，Delete 删除；也可使用行末删除按钮或右键菜单")
         self.setToolTip(task["title"]+"\n"+(task["date"] or "未设日期")+" "+
                         (task["start_time"] or "")+("–"+task["end_time"] if task["end_time"] else "")+
                         "\n"+PRIORITIES[task["priority"]][0]+
                         ("\n↻ "+repeat_label(task["repeat"]) if task.get("repeat") else "")+
-                        ("\n"+task["description"] if task["description"] else ""))
+                        ("\n"+task["description"] if task["description"] else "")+
+                        "\n\n悬停行末 × 或右键可删除")
         self.hovered = False
+        self._hovering = False
+        self._pressed = False
+        self._hover = 0.0
+        self._press = 0.0
+        self._flash = 1.0 if flash else 0.0
+        self._delete_rest = 0.32 if task["completed"] else 0.0
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.checkbox = QCheckBox(self)
         self.checkbox.setAccessibleName("完成任务："+task["title"])
@@ -244,42 +279,143 @@ class TaskRow(QWidget):
         color = MUTED if task["completed"] else PRIORITIES[task["priority"]][1]
         self.checkbox.setStyleSheet(f"QCheckBox::indicator {{border-color:{color};}}")
         self.checkbox.clicked.connect(lambda: self.toggle_requested.emit(self.task))
+        self.delete_button = QToolButton(self)
+        self.delete_button.setText("×")
+        self.delete_button.setObjectName("rowDelete")
+        self.delete_button.setFixedSize(22, 22)
+        self.delete_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.delete_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.delete_button.setToolTip("删除任务（可撤销）")
+        self.delete_button.setAccessibleName("删除任务："+task["title"])
+        self.delete_opacity = QGraphicsOpacityEffect(self.delete_button)
+        self.delete_opacity.setOpacity(self._delete_rest)
+        self.delete_button.setGraphicsEffect(self.delete_opacity)
+        self.delete_button.clicked.connect(lambda: self.delete_requested.emit(self.task))
+        self.enter_animation = self._animation(self._set_hover, 150)
+        self.press_animation = self._animation(self._set_press, 85, QEasingCurve.Type.OutCubic)
+        self.flash_animation = self._animation(self._set_flash, 680, QEasingCurve.Type.OutCubic)
+        self.delete_animation = QPropertyAnimation(self.delete_opacity, b"opacity", self)
+        self.delete_animation.setDuration(140)
+        self.delete_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        if flash:
+            self.flash_animation.setStartValue(1.0)
+            self.flash_animation.setEndValue(0.0)
+            self.flash_animation.start()
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self.context_menu)
+
+    def _animation(self, setter, duration, easing=QEasingCurve.Type.OutCubic):
+        animation = QVariantAnimation(self)
+        animation.setDuration(duration)
+        animation.setEasingCurve(easing)
+        animation.valueChanged.connect(lambda value: setter(float(value)))
+        return animation
+
+    def _animate(self, animation, start, end):
+        animation.stop()
+        animation.setStartValue(start)
+        animation.setEndValue(end)
+        animation.start()
+
+    def _set_hover(self, value):
+        self._hover = value
+        self.update()
+
+    def _set_press(self, value):
+        self._press = value
+        self.update()
+
+    def _set_flash(self, value):
+        self._flash = value
+        self.update()
+
+    def _fade_delete(self, target):
+        self.delete_animation.stop()
+        self.delete_animation.setStartValue(self.delete_opacity.opacity())
+        self.delete_animation.setEndValue(target)
+        self.delete_animation.start()
+
+    def _update_delete_visibility(self):
+        self._fade_delete(1.0 if self._hovering or self.hasFocus() else self._delete_rest)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.delete_button.move(self.width()-27, 7)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.hovered:
-            painter.setBrush(QColor(255,255,255,10))
+        completed = self.task["completed"]
+        if self._flash > 0.001:
+            color = QColor("#70d6b1" if completed else "#80aaff")
+            color.setAlpha(round(44*self._flash))
+            painter.setBrush(color)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(self.rect(),4,4)
+        shade = round(12*self._hover + 26*self._press)
+        if shade:
+            painter.setBrush(QColor(255,255,255,shade))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(self.rect(),4,4)
+        if self.hasFocus():
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(128,170,255,95),1))
+            painter.drawRoundedRect(self.rect().adjusted(1,1,-1,-1),4,4)
         painter.setPen(QColor(255,255,255,13))
         painter.drawLine(31,self.height()-1,self.width()-3,self.height()-1)
         when = ("↻ " if self.task.get("repeat") else "") + task_time(self.task)
         time_width = painter.fontMetrics().horizontalAdvance(when)
-        right = self.width()-7
-        painter.setPen(QColor(MUTED if self.task["completed"] else
+        slot = 1.0 if (completed or self.hasFocus()) else self._hover
+        right = max(70, self.width() - round(7 + 25 * slot))
+        painter.setPen(QColor(MUTED if completed else
                               "#e38b8b" if self.task["date"] and self.task["date"] < date.today().isoformat() else ACCENT))
         painter.drawText(QRect(right-time_width,0,time_width,self.height()),Qt.AlignmentFlag.AlignVCenter,when)
         font = painter.font()
-        font.setStrikeOut(self.task["completed"])
+        font.setStrikeOut(completed)
         painter.setFont(font)
-        painter.setPen(QColor(MUTED if self.task["completed"] else TEXT))
+        painter.setPen(QColor(MUTED if completed else TEXT))
         title_width = max(1,right-time_width-12-31)
         title = painter.fontMetrics().elidedText(self.task["title"],Qt.TextElideMode.ElideRight,title_width)
         painter.drawText(QRect(31,0,title_width,self.height()),Qt.AlignmentFlag.AlignVCenter,title)
 
     def enterEvent(self,event):
-        self.hovered = True
-        self.update()
+        self.hovered = self._hovering = True
+        self._animate(self.enter_animation, self._hover, 1.0)
+        self._update_delete_visibility()
 
     def leaveEvent(self,event):
-        self.hovered = False
+        self.hovered = self._hovering = False
+        self._pressed = False
+        self._animate(self.enter_animation, self._hover, 0.0)
+        self._animate(self.press_animation, self._press, 0.0)
+        self._update_delete_visibility()
+
+    def focusInEvent(self,event):
+        super().focusInEvent(event)
+        self._update_delete_visibility()
         self.update()
 
+    def focusOutEvent(self,event):
+        super().focusOutEvent(event)
+        self._update_delete_visibility()
+        self.update()
+
+    def mousePressEvent(self,event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pressed = True
+            self._animate(self.press_animation, self._press, 1.0)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self,event):
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        was_pressed = self._pressed
+        self._pressed = False
+        self._animate(self.press_animation, self._press, 0.0)
+        if was_pressed and self.rect().contains(event.position().toPoint()):
             self.edit_requested.emit(self.task)
 
     def keyPressEvent(self,event):
@@ -287,6 +423,8 @@ class TaskRow(QWidget):
             self.edit_requested.emit(self.task)
         elif event.key() == Qt.Key.Key_Space:
             self.toggle_requested.emit(self.task)
+        elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_requested.emit(self.task)
         else:
             super().keyPressEvent(event)
 
@@ -294,6 +432,8 @@ class TaskRow(QWidget):
         menu = QMenu(self)
         menu.addAction("编辑任务",lambda:self.edit_requested.emit(self.task))
         menu.addAction("标为未完成" if self.task["completed"] else "标为已完成",lambda:self.toggle_requested.emit(self.task))
+        menu.addSeparator()
+        menu.addAction("删除任务",lambda:self.delete_requested.emit(self.task))
         menu.exec(self.mapToGlobal(point))
 
 
@@ -841,9 +981,16 @@ class Board(QWidget):
         self.pinned = store.get_setting("pinned",True)
         self.background_opacity = max(0.1,min(1.0,float(store.get_setting("background_opacity",0.82))))
         self.last_deleted = None
+        self.last_deleted_ids = []
+        self.flash_ids = set()
         self.quitting = False
         self.hidden_to_tray = False
+        self.user_minimized = False
+        self.tray_tip_shown = False
+        self.tray_missing_checks = 0
         self.dialogs,self.rows = [],[]
+        self.completed_toggle = None
+        self.clear_completed_button = None
         self.setObjectName("board")
         self.setWindowTitle("悬浮便签")
         self.setWindowFlags(Qt.WindowType.Window|Qt.WindowType.FramelessWindowHint|
@@ -891,12 +1038,20 @@ class Board(QWidget):
         self.scroll.setWidget(self.body)
         layout.addWidget(self.scroll,1)
         self.toast_label = QLabel()
+        self.toast_label.setWordWrap(True)
         self.toast_label.setStyleSheet("background:#222222; border-radius:4px; padding:5px 8px;")
         self.toast_label.hide()
         layout.addWidget(self.toast_label)
+        self.toast_effect = QGraphicsOpacityEffect(self.toast_label)
+        self.toast_effect.setOpacity(0.0)
+        self.toast_label.setGraphicsEffect(self.toast_effect)
+        self.toast_animation = QPropertyAnimation(self.toast_effect, b"opacity", self)
+        self.toast_animation.setDuration(160)
+        self.toast_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.toast_animation.finished.connect(self.hide_faded_toast)
         self.toast_timer = QTimer(self)
         self.toast_timer.setSingleShot(True)
-        self.toast_timer.timeout.connect(self.toast_label.hide)
+        self.toast_timer.timeout.connect(self.fade_toast)
         self.geometry_timer = QTimer(self)
         self.geometry_timer.setSingleShot(True)
         self.geometry_timer.timeout.connect(self.save_geometry)
@@ -911,7 +1066,7 @@ class Board(QWidget):
             self.handles.append(EdgeHandle(self,edges,cursor))
         self.position_handles()
         for key,callback in (("Ctrl+N",self.edit_quick),("Ctrl+F",self.open_search),
-                              ("Ctrl+Q",self.quit_app),("Escape",self.close_search),("Ctrl+Z",self.undo)):
+                              ("Ctrl+Q",self.quit_app),("Escape",self.close_search),("Ctrl+Z",self._shortcut_undo)):
             shortcut = QShortcut(QKeySequence(key),self)
             shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
             shortcut.activated.connect(callback)
@@ -922,15 +1077,19 @@ class Board(QWidget):
         self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
         self.tray.setToolTip("悬浮便签 · 桌面日程")
         self.tray_menu = QMenu()
-        self.tray_menu.addAction("显示便签", self.restore_window)
+        self.tray_show_action = self.tray_menu.addAction("显示便签", self.restore_window)
         self.tray_menu.addAction("新建任务", self.new_from_tray)
-        self.tray_menu.addAction("隐藏到托盘", self.minimize_to_tray)
+        self.tray_hide_action = self.tray_menu.addAction("隐藏到托盘", self.minimize_to_tray)
         self.tray_menu.addSeparator()
         self.tray_menu.addAction("退出", self.quit_app)
+        self.tray_menu.aboutToShow.connect(self.update_tray_menu)
         self.tray.setContextMenu(self.tray_menu)
         self.tray.activated.connect(self.tray_activated)
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
+        application = QApplication.instance()
+        if application is not None:
+            application.commitDataRequest.connect(self._allow_session_quit)
         self.configure_taskbar()
         from windows_app import DesktopAnchor
         self.desktop_anchor = DesktopAnchor()
@@ -949,7 +1108,31 @@ class Board(QWidget):
             except Exception:
                 logging.exception("Taskbar identity setup failed")
 
+    def maintain_tray(self):
+        """Keep the tray entry alive and never strand a hidden window.
+
+        Explorer can restart or the shell can be unavailable at login. In both
+        cases ``isSystemTrayAvailable`` changes at runtime, so the answer is
+        re-checked periodically instead of only once during construction.
+        """
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_missing_checks = 0
+            if not self.tray.isVisible():
+                self.tray.show()
+            return
+        if not self.hidden_to_tray:
+            return
+        # Allow a brief shell restart before bringing the board back.
+        self.tray_missing_checks += 1
+        if self.tray_missing_checks >= 2:
+            self.tray_missing_checks = 0
+            logging.warning("System tray unavailable while hidden; restoring window")
+            self.restore_window()
+            self.toast("系统托盘暂不可用，已恢复窗口")
+
     def anchor_desktop(self):
+        if not self.quitting:
+            self.maintain_tray()
         if sys.platform == "win32" and not self.quitting:
             try:
                 self.desktop_anchor.attach(int(self.winId()))
@@ -967,6 +1150,8 @@ class Board(QWidget):
 
     def restore_window(self):
         self.hidden_to_tray = False
+        self.user_minimized = False
+        self.tray_missing_checks = 0
         self.showNormal()
         self.ensure_visible()
         self.raise_()
@@ -976,38 +1161,64 @@ class Board(QWidget):
                 dialog.setProperty("restore_from_tray", False)
                 dialog.show()
                 dialog.raise_()
+                dialog.activateWindow()
 
     def new_from_tray(self):
         self.restore_window()
         self.edit_quick()
 
+    def update_tray_menu(self):
+        self.tray_hide_action.setEnabled(not self.hidden_to_tray)
+
+    def _allow_session_quit(self, _manager):
+        self.quitting = True
+
     def minimize_to_tray(self):
-        self.hidden_to_tray = True
+        if self.quitting:
+            return
         if QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray.show()
+            if not self.tray.isVisible():
+                self.tray.show()
             self.save_geometry()
             for dialog in self.dialogs:
                 if dialog.isVisible():
                     dialog.hide()
                     dialog.setProperty("restore_from_tray", True)
+            self.hidden_to_tray = True
+            self.user_minimized = False
             self.hide()
-        else:
-            self.showMinimized()
+            if not self.tray_tip_shown and self.tray.supportsMessages():
+                self.tray_tip_shown = True
+                self.tray.showMessage("悬浮便签", "已隐藏到系统托盘，点击托盘图标可恢复；右键可选择退出。",
+                                      QSystemTrayIcon.MessageIcon.Information, 2200)
+            return
+        # No tray to restore from: keep a real taskbar button instead of hiding
+        # the only window into an unreachable, seemingly exited process.
+        self.hidden_to_tray = False
+        self.user_minimized = True
+        self.showMinimized()
+        self.toast("系统托盘暂不可用，已最小化到任务栏")
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == event.Type.WindowStateChange and self.isMinimized():
-            # Explorer's Show Desktop must not turn the resident board into
-            # an intentionally hidden tray window. Only our explicit hide does.
-            if hasattr(self, "desktop_anchor") and not self.hidden_to_tray and not self.quitting:
-                QTimer.singleShot(0, self.restore_desktop_board)
+        if event.type() == QEvent.Type.WindowStateChange:
+            if self.isMinimized():
+                # Explorer's Show Desktop must not turn the resident board into
+                # an intentionally hidden tray window. Only our explicit hide
+                # (or the no-tray taskbar fallback) does.
+                if (hasattr(self, "desktop_anchor") and not self.hidden_to_tray
+                        and not self.user_minimized and not self.quitting):
+                    QTimer.singleShot(0, self.restore_desktop_board)
+            else:
+                self.user_minimized = False
 
     def restore_desktop_board(self):
-        if not self.hidden_to_tray and not self.quitting:
+        if not self.hidden_to_tray and not self.user_minimized and not self.quitting:
             self.showNormal()
             self.anchor_desktop()
 
     def quit_app(self):
+        self.tray_menu.hide()
         self.quitting = True
         if self.close():
             QApplication.instance().quit()
@@ -1058,13 +1269,23 @@ class Board(QWidget):
             self.store.set_setting("compact_geometry",[rect.x(),rect.y(),rect.width(),rect.height()])
 
     def closeEvent(self,event):
-        if not self.quitting and QSystemTrayIcon.isSystemTrayAvailable():
+        if not self.quitting:
+            # With the last-window-quit disabled, closing the board must remain
+            # a hide/minimize action. Letting it close while the tray is
+            # unavailable would leave a headless process with no way back.
             self.minimize_to_tray()
             event.ignore()
             return
+        if self.hidden_to_tray and any(dialog.property("restore_from_tray") for dialog in self.dialogs):
+            # Reveal board and hidden dialogs before asking about unsaved edits
+            # so confirmation prompts stay visible and cancel leaves consistent state.
+            self.restore_window()
         for dialog in list(self.dialogs):
             if dialog.property("restore_from_tray"):
+                dialog.setProperty("restore_from_tray", False)
                 dialog.show()
+                dialog.raise_()
+                dialog.activateWindow()
             if dialog.isVisible():
                 dialog.close()
                 if dialog.isVisible():
@@ -1072,9 +1293,13 @@ class Board(QWidget):
                     return
         self.poll_timer.stop()
         self.desktop_timer.stop()
+        self.toast_timer.stop()
+        self.toast_animation.stop()
         self.sync_controller.shutdown()
         self.geometry_timer.stop()
         self.save_geometry()
+        self.tray_menu.hide()
+        self.tray_menu.close()
         self.tray.hide()
         super().closeEvent(event)
 
@@ -1100,6 +1325,8 @@ class Board(QWidget):
                 widget.hide()
                 widget.deleteLater()
         self.rows = []
+        flash_ids = self.flash_ids
+        self.flash_ids = set()
         query = self.search_entry.text().strip().casefold()
         tasks = [task for task in self.tasks if self.in_view(task) and (self.show_done or not task["completed"])
                  and (not query or query in (task["title"]+"\n"+task["description"]).casefold())]
@@ -1107,24 +1334,31 @@ class Board(QWidget):
         pending = [task for task in tasks if not task["completed"]]
         completed = [task for task in tasks if task["completed"]]
         self.completed_toggle = None
+        self.clear_completed_button = None
         for task in pending:
-            row = TaskRow(task)
-            row.edit_requested.connect(self.edit)
-            row.toggle_requested.connect(self.toggle_task)
+            row = self._task_row(task, flash_ids)
             self.row_layout.addWidget(row)
             self.rows.append(row)
         if completed:
             collapsed = self.completed_collapsed and not query
+            header = QWidget()
+            header.setFixedHeight(34)
+            header_layout = QHBoxLayout(header)
+            header_layout.setContentsMargins(2,0,2,0)
+            header_layout.setSpacing(6)
             self.completed_toggle = tool(("▸" if collapsed else "▾") + f" 已完成 ({len(completed)})",
                 self.toggle_completed, "展开或折叠已完成任务")
-            self.completed_toggle.setStyleSheet(f"QToolButton {{ color:{MUTED}; text-align:left; padding:8px 3px; }}")
-            self.completed_toggle.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            self.row_layout.addWidget(self.completed_toggle)
+            self.completed_toggle.setObjectName("completedToggle")
+            header_layout.addWidget(self.completed_toggle)
+            header_layout.addStretch(1)
+            self.clear_completed_button = tool("清空已完成", self.clear_completed,
+                "删除当前列表中的全部已完成任务（可撤销）")
+            self.clear_completed_button.setObjectName("clearCompleted")
+            header_layout.addWidget(self.clear_completed_button)
+            self.row_layout.addWidget(header)
             if not collapsed:
                 for task in completed:
-                    row = TaskRow(task)
-                    row.edit_requested.connect(self.edit)
-                    row.toggle_requested.connect(self.toggle_task)
+                    row = self._task_row(task, flash_ids)
                     self.row_layout.addWidget(row)
                     self.rows.append(row)
         if not tasks:
@@ -1179,16 +1413,27 @@ class Board(QWidget):
     def edit_quick(self):
         return self.show_dialog(TaskEditor(self,title=self.quick_entry.text()))
 
+    def _task_row(self, task, flash_ids=()):
+        row = TaskRow(task, task["id"] in flash_ids)
+        row.edit_requested.connect(self.edit)
+        row.toggle_requested.connect(self.toggle_task)
+        row.delete_requested.connect(self.delete_task)
+        return row
+
+    def delete_task(self, task):
+        self.remove(task["id"])
+
     def quick_add(self):
         title = self.quick_entry.text().strip()
         if not title:
             return
         try:
-            self.store.create({"title":title,"date":date.today().isoformat()})
+            created = self.store.create({"title":title,"date":date.today().isoformat()})
         except ValidationError as exc:
             QMessageBox.warning(self,"未能添加",str(exc))
             return
         self.quick_entry.clear()
+        self.flash_ids = {created["id"]}
         self.refresh(force=True)
 
     def toggle_task(self,task):
@@ -1196,6 +1441,8 @@ class Board(QWidget):
             self.store.update(task["id"],{"completed":not task["completed"]},task["updated_at"])
         except (KeyError,ValidationError):
             self.toast("任务已发生变化，请重试")
+        else:
+            self.flash_ids = {task["id"]}
         self.refresh(force=True)
 
     def remove(self,task_id):
@@ -1205,20 +1452,76 @@ class Board(QWidget):
             self.refresh(force=True)
             return
         self.last_deleted = task_id
+        self.last_deleted_ids = [task_id]
         self.refresh(force=True)
         self.toast("已删除 · Ctrl+Z 或菜单撤销")
 
-    def undo(self):
-        if self.last_deleted:
-            self.store.restore(self.last_deleted)
-            self.last_deleted = None
+    def visible_completed(self):
+        query = self.search_entry.text().strip().casefold()
+        return [task for task in self.tasks if task["completed"] and self.in_view(task)
+                and (not query or query in (task["title"]+"\n"+task["description"]).casefold())]
+
+    def clear_completed(self):
+        tasks = self.visible_completed()
+        if not tasks:
             self.refresh(force=True)
-            self.toast("已恢复任务")
+            return
+        answer = QMessageBox.question(self, "清空已完成",
+            f"删除 {len(tasks)} 项已完成任务？\n删除后可按 Ctrl+Z 或通过菜单撤销。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        deleted = self.store.delete_many([task["id"] for task in tasks])
+        if not deleted:
+            self.refresh(force=True)
+            return
+        self.last_deleted = None
+        self.last_deleted_ids = deleted
+        self.flash_ids = set()
+        self.refresh(force=True)
+        self.toast(f"已删除 {len(deleted)} 项已完成 · Ctrl+Z 撤销")
+
+    def _shortcut_undo(self):
+        focused = QApplication.focusWidget()
+        if isinstance(focused, QLineEdit) and focused.isUndoAvailable():
+            focused.undo()
+            return
+        self.undo()
+
+    def undo(self):
+        ids = self.last_deleted_ids or ([self.last_deleted] if self.last_deleted else [])
+        if ids:
+            restored = self.store.restore_many(ids)
+            self.last_deleted = None
+            self.last_deleted_ids = []
+            if not restored:
+                self.refresh(force=True)
+                return
+            self.flash_ids = set(restored)
+            self.refresh(force=True)
+            self.toast("已恢复任务" if len(restored) == 1 else f"已恢复 {len(restored)} 项任务")
 
     def toast(self,text):
         self.toast_label.setText(text)
         self.toast_label.show()
         self.toast_timer.start(3500)
+        self.toast_animation.stop()
+        self.toast_animation.setStartValue(self.toast_effect.opacity())
+        self.toast_animation.setDuration(160)
+        self.toast_animation.setEndValue(1.0)
+        self.toast_animation.start()
+
+    def fade_toast(self):
+        self.toast_animation.stop()
+        self.toast_animation.setStartValue(self.toast_effect.opacity())
+        self.toast_animation.setDuration(220)
+        self.toast_animation.setEndValue(0.0)
+        self.toast_animation.start()
+
+    def hide_faded_toast(self):
+        if self.toast_effect.opacity() <= 0.01:
+            self.toast_label.hide()
 
     def open_search(self):
         self.search_entry.show()
@@ -1256,7 +1559,7 @@ class Board(QWidget):
         menu.addAction("背景透明度…",self.opacity_dialog)
         menu.addAction("每日便签…",self.daily_note)
         undo = menu.addAction("撤销删除    Ctrl+Z",self.undo)
-        undo.setEnabled(self.last_deleted is not None)
+        undo.setEnabled(bool(self.last_deleted_ids or self.last_deleted))
         menu.addSeparator()
         self.deferred_action(menu, "微信群扫描…", self.wechat_sync)
         menu.addAction("Agent 接口…"+("（离线）" if self.api_error else ""),self.api_info)
@@ -1287,12 +1590,15 @@ class Board(QWidget):
         return self.show_dialog(WechatSyncDialog(self))
 
     def open_data_directory(self):
+        self.open_local_target(self.store.path.parent, "无法打开数据目录")
+
+    def open_local_target(self, target, title="无法打开路径"):
         from windows_app import open_local_path
         try:
-            open_local_path(self.store.path.parent)
+            open_local_path(target)
         except OSError as exc:
-            logging.exception("Data directory launch failed")
-            QMessageBox.warning(self, "无法打开数据目录", str(exc))
+            logging.exception("Local path launch failed: %s", target)
+            QMessageBox.warning(self, title, str(exc))
 
     def set_startup(self, enabled):
         try:
@@ -1403,7 +1709,7 @@ class Board(QWidget):
         copy.clicked.connect(lambda:(QApplication.clipboard().setText(self.config["token"]),copy.setText("已复制")))
         row.addWidget(copy)
         docs = QPushButton("接口文档")
-        docs.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(BASE/"API.md"))))
+        docs.clicked.connect(lambda: self.open_local_target(BASE / "API.md", "无法打开接口文档"))
         row.addWidget(docs)
         layout.addLayout(row)
         return self.show_dialog(win)

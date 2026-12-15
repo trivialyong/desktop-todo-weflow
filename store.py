@@ -346,6 +346,40 @@ class Store:
         with self.connect() as db:
             db.execute("UPDATE tasks SET deleted_at=NULL, updated_at=? WHERE id=?", (now(), task_id))
 
+    def delete_many(self, task_ids):
+        """Soft-delete several tasks atomically, returning the ones that were active."""
+        ids = list(dict.fromkeys(task_ids))
+        if not ids:
+            return []
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            stamp = now()
+            deleted = []
+            for task_id in ids:
+                cursor = db.execute(
+                    "UPDATE tasks SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL",
+                    (stamp, stamp, task_id))
+                if cursor.rowcount:
+                    deleted.append(task_id)
+            return deleted
+
+    def restore_many(self, task_ids):
+        """Undo delete_many/delete without touching active rows or missing ids."""
+        ids = list(dict.fromkeys(task_ids))
+        if not ids:
+            return []
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            stamp = now()
+            restored = []
+            for task_id in ids:
+                cursor = db.execute(
+                    "UPDATE tasks SET deleted_at=NULL, updated_at=? WHERE id=? AND deleted_at IS NOT NULL",
+                    (stamp, task_id))
+                if cursor.rowcount:
+                    restored.append(task_id)
+            return restored
+
     def get_setting(self, key, default=None):
         with self.connect() as db:
             row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()

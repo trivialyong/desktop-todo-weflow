@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as directory:
     application.processEvents()
     editor.grab().save(str(output/"editor-images-preview.png"))
     editor.accept()
+    board.quitting = True
     board.close()
     application.processEvents()
     print("Rendered compact-preview.png and editor-images-preview.png")
